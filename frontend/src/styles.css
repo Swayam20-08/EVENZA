@@ -1,0 +1,98 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg-main: #080808;
+  --color-bg-card: #191919;
+  --color-bg-secondary: #242424;
+  --color-accent: #ff171f;
+  --color-accent-hover: #e01219;
+  --color-text-primary: #ffffff;
+  --color-text-secondary: #a0a0a0;
+  --color-border-subtle: #292929;
+
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+@layer base {
+  html {
+    background-color: #080808;
+    color: #ffffff;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: hidden;
+  }
+
+  body {
+    margin: 0;
+    min-width: 320px;
+    min-height: 100vh;
+    background-color: #080808;
+    color: #ffffff;
+    overflow-x: hidden;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+}
+
+/* Hide scrollbars cleanly on horizontal category rails */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Safe area padding for fixed mobile bottom navigation */
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+@keyframes evenza-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.evenza-spinner {
+  width: 20px;
+  height: 20px;
+  border: 2px solid #292929;
+  border-top-color: #ff171f;
+  border-radius: 9999px;
+  animation: evenza-spin 0.7s linear infinite;
+}
+
+/* Subtle screen curve inside real seat selector */
+.seat-stage-curve {
+  border-top: 2px solid #a0a0a0;
+  border-top-left-radius: 9999px;
+  border-top-right-radius: 9999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,86 @@
+name: evenza-prod-local
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${EVENZA_PROD_DB_NAME:?Set EVENZA_PROD_DB_NAME in .env.prod}
+      POSTGRES_USER: ${EVENZA_PROD_DB_USER:?Set EVENZA_PROD_DB_USER in .env.prod}
+      POSTGRES_PASSWORD: ${EVENZA_PROD_DB_PASSWORD:?Set EVENZA_PROD_DB_PASSWORD in .env.prod}
+    volumes:
+      - evenza_prod_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    networks:
+      - evenza_prod
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: evenza-backend:local
+    restart: unless-stopped
+    init: true
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      FRONTEND_ORIGIN: http://localhost:${EVENZA_PROD_HTTP_PORT:-8080}
+      TRUST_PROXY_HOPS: "1"
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${EVENZA_PROD_DB_NAME:?Set EVENZA_PROD_DB_NAME in .env.prod}
+      POSTGRES_USER: ${EVENZA_PROD_DB_USER:?Set EVENZA_PROD_DB_USER in .env.prod}
+      POSTGRES_PASSWORD: ${EVENZA_PROD_DB_PASSWORD:?Set EVENZA_PROD_DB_PASSWORD in .env.prod}
+      JWT_ACCESS_SECRET: ${EVENZA_PROD_JWT_ACCESS_SECRET:?Set EVENZA_PROD_JWT_ACCESS_SECRET in .env.prod}
+      QR_TICKET_SECRET: ${EVENZA_PROD_QR_TICKET_SECRET:?Set EVENZA_PROD_QR_TICKET_SECRET in .env.prod}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 25s
+    stop_grace_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - evenza_prod
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: /api/v1
+    image: evenza-frontend:local
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${EVENZA_PROD_HTTP_PORT:-8080}:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/healthz || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - evenza_prod
+
+volumes:
+  evenza_prod_postgres_data:
+    name: evenza_prod_postgres_data
+
+networks:
+  evenza_prod:
+    driver: bridge

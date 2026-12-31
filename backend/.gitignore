@@ -1,0 +1,6 @@
+# Backend-local build and dependency output.
+dist/
+node_modules/
+.env
+.env.*
+!.env.example
