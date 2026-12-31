@@ -1,0 +1,89 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+
+  docker-test:
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    env:
+      COMPOSE: docker compose --env-file .env.prod -f docker-compose.prod.yml
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create throwaway env file
+        run: cp docker-compose.prod.env.example .env.prod
+      - name: Start the stack
+        run: $COMPOSE up -d --build --wait --wait-timeout 120
+      - name: Run migrations
+        run: $COMPOSE exec -T backend node dist/src/database/migrate.js
+      - name: Smoke test
+        run: |
+          curl --fail --retry 10 --retry-all-errors --retry-delay 3 http://127.0.0.1:8080/healthz
+          $COMPOSE exec -T backend node -e "fetch('http://localhost:3000/health').then(r=>process.exit(r.ok?0:1))"
+      - name: Show logs on failure
+        if: failure()
+        run: $COMPOSE logs
+
+  publish:
+    needs: docker-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push images
+        run: |
+          OWNER="${GITHUB_REPOSITORY_OWNER,,}"
+          for app in backend frontend; do
+            IMAGE="ghcr.io/$OWNER/evenza-$app"
+            docker build -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:latest" "./$app"
+            docker push "$IMAGE:$GITHUB_SHA"
+            docker push "$IMAGE:latest"
+          done
