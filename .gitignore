@@ -28,6 +28,8 @@ Thumbs.db
 *.tfstate
 *.tfstate.*
 *.tfplan
+*.tfvars
+*.tfvars.json
 
 # Docker overrides
 docker-compose.override.yml
