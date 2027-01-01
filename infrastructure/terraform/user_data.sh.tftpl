@@ -1,0 +1,71 @@
+#!/bin/bash
+set -euo pipefail
+
+dnf update -y
+dnf install -y docker
+systemctl enable --now docker
+
+# Download AWS RDS global CA bundle so Node.js/pg verifies TLS certificates
+curl -fsSL https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem \
+  -o /etc/ssl/certs/rds-global-bundle.pem
+chmod 644 /etc/ssl/certs/rds-global-bundle.pem
+
+# Fetch runtime secrets from SSM Parameter Store
+get_param() {
+  aws ssm get-parameter \
+    --region "${aws_region}" \
+    --name "$1" \
+    --with-decryption \
+    --query "Parameter.Value" \
+    --output text
+}
+
+DATABASE_URL="$(get_param "${database_url_param}")"
+JWT_ACCESS_SECRET="$(get_param "${jwt_secret_param}")"
+QR_TICKET_SECRET="$(get_param "${qr_secret_param}")"
+
+# Log in to GHCR only if a private-package token was configured
+if [ -n "${ghcr_username}" ] && [ -n "${ghcr_token_param}" ]; then
+  GHCR_TOKEN="$(get_param "${ghcr_token_param}")"
+  printf "%s" "$GHCR_TOKEN" | docker login ghcr.io -u "${ghcr_username}" --password-stdin
+  unset GHCR_TOKEN
+fi
+
+docker pull "${backend_image}"
+
+ENV_FILE="/run/evenza.env"
+umask 077
+cat > "$ENV_FILE" <<EOF
+NODE_ENV=production
+PORT=3000
+TRUST_PROXY_HOPS=2
+FRONTEND_ORIGIN=${frontend_origin}
+DATABASE_URL=$DATABASE_URL
+JWT_ACCESS_SECRET=$JWT_ACCESS_SECRET
+QR_TICKET_SECRET=$QR_TICKET_SECRET
+NODE_EXTRA_CA_CERTS=/etc/ssl/certs/rds-global-bundle.pem
+EOF
+
+# Safe to run concurrently across booting instances (protected by Postgres advisory lock)
+docker run --rm \
+  --env-file "$ENV_FILE" \
+  -v /etc/ssl/certs/rds-global-bundle.pem:/etc/ssl/certs/rds-global-bundle.pem:ro \
+  "${backend_image}" \
+  node dist/src/database/migrate.js
+
+docker rm -f evenza-backend >/dev/null 2>&1 || true
+
+IMDS_TOKEN="$(curl -fsS -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')"
+INSTANCE_ID="$(curl -fsS -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" http://169.254.169.254/latest/meta-data/instance-id)"
+
+docker run -d \
+  --name evenza-backend \
+  --restart unless-stopped \
+  -p 3000:3000 \
+  --env-file "$ENV_FILE" \
+  -v /etc/ssl/certs/rds-global-bundle.pem:/etc/ssl/certs/rds-global-bundle.pem:ro \
+  --log-driver awslogs \
+  --log-opt awslogs-region="${aws_region}" \
+  --log-opt awslogs-group="${cloudwatch_log_group}" \
+  --log-opt awslogs-stream="$INSTANCE_ID" \
+  "${backend_image}"

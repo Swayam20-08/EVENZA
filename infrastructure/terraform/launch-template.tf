@@ -27,9 +27,22 @@ resource "aws_launch_template" "evenza" {
   }
 
   metadata_options {
-    http_endpoint = "enabled"
-    http_tokens   = "required"
+    http_endpoint               = "enabled"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 2
   }
+
+  user_data = base64encode(templatefile("${path.module}/user_data.sh.tftpl", {
+    aws_region           = var.aws_region
+    backend_image        = var.backend_image
+    cloudwatch_log_group = aws_cloudwatch_log_group.evenza.name
+    frontend_origin      = "https://${aws_cloudfront_distribution.evenza.domain_name}"
+    database_url_param   = aws_ssm_parameter.database_url.name
+    jwt_secret_param     = aws_ssm_parameter.jwt_access_secret.name
+    qr_secret_param      = aws_ssm_parameter.qr_ticket_secret.name
+    ghcr_username        = var.ghcr_username
+    ghcr_token_param     = var.ghcr_token != "" ? aws_ssm_parameter.ghcr_token[0].name : ""
+  }))
 
   tag_specifications {
     resource_type = "instance"
@@ -40,4 +53,13 @@ resource "aws_launch_template" "evenza" {
   }
 
   update_default_version = true
+
+  depends_on = [
+    aws_db_instance.evenza,
+    aws_iam_role_policy.ssm_secrets,
+    aws_iam_role_policy.cloudwatch_logs,
+    aws_ssm_parameter.database_url,
+    aws_ssm_parameter.jwt_access_secret,
+    aws_ssm_parameter.qr_ticket_secret,
+  ]
 }
