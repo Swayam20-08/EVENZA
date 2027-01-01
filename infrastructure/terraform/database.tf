@@ -42,13 +42,13 @@ resource "aws_db_instance" "evenza" {
   db_subnet_group_name   = aws_db_subnet_group.evenza.name
   vpc_security_group_ids = [aws_security_group.database.id]
 
-  multi_az                = true
+  multi_az                = var.db_multi_az
   publicly_accessible     = false
   backup_retention_period = 7
 
-  deletion_protection       = true
-  skip_final_snapshot       = false
-  final_snapshot_identifier = "evenza-postgres-final"
+  deletion_protection       = var.db_deletion_protection
+  skip_final_snapshot       = var.db_skip_final_snapshot
+  final_snapshot_identifier = var.db_skip_final_snapshot ? null : "evenza-postgres-final"
 
   tags = {
     Name = "evenza-postgres"
