@@ -75,6 +75,12 @@ variable "db_skip_final_snapshot" {
   default     = true
 }
 
+variable "db_backup_retention_period" {
+  description = "Automated RDS backup retention in days (0 required on AWS Free Plan)"
+  type        = number
+  default     = 0
+}
+
 variable "asg_min_size" {
   description = "Minimum number of EC2 instances in the Auto Scaling Group"
   type        = number
